@@ -173,6 +173,7 @@ while :; do
     # e.g. "Week 06: Buffalo Bills vs. Las Vegas Raiders"
     LABEL="${WEEK_DIR#"$SEASON - "}"
     LABEL="${LABEL% Highlights}: ${TITLE%% Game Highlights*}"
+    LABEL="${LABEL%% Highlights |*}"
 
     echo "Downloading: $TITLE -> $WEEK_DIR"
     if yt-dlp -S "res,fps,br" -f "bv*+ba/b" --merge-output-format mkv "${PROGRESS[@]}" \
