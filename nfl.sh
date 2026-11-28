@@ -39,7 +39,7 @@ notify() {
 for MOUNT in "$TMP_MOUNT" "$LIBRARY_MOUNT"; do
   if ! mountpoint -q "$MOUNT"; then
     echo "$MOUNT is not mounted, aborting" >&2
-    notify -p 1 "NFL highlights FAILED" "$MOUNT is not mounted, nothing was downloaded"
+    notify -p 1 "🏈 NFL highlights FAILED" "$MOUNT is not mounted, nothing was downloaded"
     exit 1
   fi
 done
@@ -230,7 +230,7 @@ check_quiet() {
   if [ "$DAYS" -le "$MAX_DAYS" ]; then
     rm -f "$FLAG"
   elif [ ! -e "$FLAG" ]; then
-    notify -p 1 "NFL highlights: no new games for $DAYS days" "Nothing has matched \"$QUERY\" in the playlist since $(date -d "@$LAST" '+%a %-d %b'). The video titles may have changed."
+    notify -p 1 "🏈 NFL highlights: no new games for $DAYS days" "Nothing has matched \"$QUERY\" in the playlist since $(date -d "@$LAST" '+%a %-d %b'). The video titles may have changed."
     touch "$FLAG"
   fi
 }
@@ -249,10 +249,10 @@ fi
 # Pushover messages are capped at 1024 characters
 if [ ${#IMPORTED[@]} -gt 0 ]; then
   MESSAGE=$(printf '%s\n' "${IMPORTED[@]}")
-  notify "NFL: ${#IMPORTED[@]} new game(s) in the library" "${MESSAGE:0:1024}"
+  notify "🏈 NFL: ${#IMPORTED[@]} new game(s) in the library" "${MESSAGE:0:1024}"
 fi
 if [ ${#FAILED[@]} -gt 0 ]; then
   MESSAGE=$(printf '%s\n' "${FAILED[@]}")
-  notify -p 1 "NFL highlights: ${#FAILED[@]} failure(s)" "${MESSAGE:0:1024} (log in $SCRIPT_DIR/logs)"
+  notify -p 1 "🏈 NFL highlights: ${#FAILED[@]} failure(s)" "${MESSAGE:0:1024} (log in $SCRIPT_DIR/logs)"
   exit 1
 fi
