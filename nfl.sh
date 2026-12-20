@@ -27,6 +27,28 @@ fi
 
 LIBRARY_DIR=${LIBRARY_DIR:-"$LIBRARY_ROOT/$SEASON NFL"}
 
+# Signed-in YouTube cookies (Netscape cookies.txt, gitignored), used only when
+# YouTube's bot check blocks a download. yt-dlp saves refreshed cookies back
+# to the file, which keeps the session alive
+COOKIES=${COOKIES:-"$SCRIPT_DIR/cookies.txt"}
+YTDLP_OUT=$(mktemp)
+trap 'rm -f "$YTDLP_OUT"' EXIT
+
+# Download one video into the library: download ID WEEK_DIR [extra yt-dlp args].
+# Fragments and merging happen on the scratch drive; only the finished file is
+# written to the library. stdin is closed so ffmpeg can't eat the rest of the
+# video list. The output is also kept in $YTDLP_OUT to check why it failed
+download() {
+  local ID=$1 WEEK_DIR=$2
+  shift 2
+  yt-dlp -S "res,fps,br" -f "bv*+ba/b" --merge-output-format mkv "${PROGRESS[@]}" \
+    --download-archive "$ARCHIVE" \
+    -P "temp:$TMP_DIR" -P "home:$LIBRARY_DIR" \
+    -o "$WEEK_DIR/%(title)s [%(id)s].%(ext)s" "$@" \
+    "https://www.youtube.com/watch?v=$ID" < /dev/null 2>&1 | tee "$YTDLP_OUT"
+  return "${PIPESTATUS[0]}"
+}
+
 # Pushover, through the same helper as the backup and reboot notifications
 notify() {
   if command -v pushover-notify > /dev/null; then
@@ -167,23 +189,32 @@ while :; do
       continue
     fi
 
-    # Fragments and merging happen on the scratch drive; only the finished
-    # file is written to the library. stdin is closed so ffmpeg can't eat the
-    # rest of the video list
     # e.g. "Week 06: Buffalo Bills vs. Las Vegas Raiders"
     LABEL="${WEEK_DIR#"$SEASON - "}"
     LABEL="${LABEL% Highlights}: ${TITLE%% Game Highlights*}"
     LABEL="${LABEL%% Highlights |*}"
 
     echo "Downloading: $TITLE -> $WEEK_DIR"
-    if yt-dlp -S "res,fps,br" -f "bv*+ba/b" --merge-output-format mkv "${PROGRESS[@]}" \
-      --download-archive "$ARCHIVE" \
-      -P "temp:$TMP_DIR" -P "home:$LIBRARY_DIR" \
-      -o "$WEEK_DIR/%(title)s [%(id)s].%(ext)s" \
-      "https://www.youtube.com/watch?v=$ID" < /dev/null; then
+    if download "$ID" "$WEEK_DIR"; then
       IMPORTED+=("$LABEL")
       NEW_DIRS+=("$LIBRARY_DIR/$WEEK_DIR")
       count_regular_weeks
+    elif grep -q "confirm you.re not a bot" "$YTDLP_OUT"; then
+      # YouTube's bot check. Signed-in cookies usually get past it
+      if [ ! -s "$COOKIES" ]; then
+        FAILED+=("$LABEL (YouTube bot check; no cookies.txt to retry with)")
+      else
+        echo "Blocked by YouTube's bot check, retrying with cookies"
+        if download "$ID" "$WEEK_DIR" --cookies "$COOKIES"; then
+          IMPORTED+=("$LABEL")
+          NEW_DIRS+=("$LIBRARY_DIR/$WEEK_DIR")
+          count_regular_weeks
+        elif grep -q "confirm you.re not a bot" "$YTDLP_OUT"; then
+          FAILED+=("$LABEL (YouTube bot check even with cookies: export a fresh cookies.txt)")
+        else
+          FAILED+=("$LABEL")
+        fi
+      fi
     else
       FAILED+=("$LABEL")
     fi

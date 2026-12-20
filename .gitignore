@@ -3,3 +3,4 @@ config.sh
 archive.txt
 logs/
 .quiet-alerted
+cookies.txt
