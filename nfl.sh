@@ -27,8 +27,8 @@ fi
 
 LIBRARY_DIR=${LIBRARY_DIR:-"$LIBRARY_ROOT/$SEASON NFL"}
 
-# Signed-in YouTube cookies (Netscape cookies.txt, gitignored), used only when
-# YouTube's bot check blocks a download. yt-dlp saves refreshed cookies back
+# Signed-in YouTube cookies (Netscape cookies.txt, gitignored), the last resort
+# when YouTube's bot check blocks a download. yt-dlp saves refreshed cookies back
 # to the file, which keeps the session alive
 COOKIES=${COOKIES:-"$SCRIPT_DIR/cookies.txt"}
 YTDLP_OUT=$(mktemp)
@@ -47,6 +47,32 @@ download() {
     -o "$WEEK_DIR/%(title)s [%(id)s].%(ext)s" "$@" \
     "https://www.youtube.com/watch?v=$ID" < /dev/null 2>&1 | tee "$YTDLP_OUT"
   return "${PIPESTATUS[0]}"
+}
+
+# YouTube's bot check ("Sign in to confirm you're not a bot") comes and goes
+# for the Pi's address. When it blocks a video, try the embedded player
+# (web_embedded: what other sites use to embed a video, not blocked as of
+# 2026-12-23, 1080p max), then signed-in cookies if there are any. Sets
+# FAIL_NOTE to say why when everything fails
+BOT_CHECK="confirm you.re not a bot"
+download_with_fallbacks() {
+  FAIL_NOTE=""
+  download "$@" && return 0
+  grep -q "$BOT_CHECK" "$YTDLP_OUT" || return 1
+
+  echo "Blocked by YouTube's bot check, retrying with the embedded player"
+  download "$@" --extractor-args "youtube:player_client=web_embedded" && return 0
+
+  if [ ! -s "$COOKIES" ]; then
+    FAIL_NOTE="YouTube bot check; embedded player failed too, no cookies.txt to try"
+    return 1
+  fi
+  echo "Embedded player failed too, retrying with cookies"
+  download "$@" --cookies "$COOKIES" && return 0
+  if grep -q "$BOT_CHECK" "$YTDLP_OUT"; then
+    FAIL_NOTE="YouTube bot check; embedded player and cookies failed too, cookies.txt may need a fresh export"
+  fi
+  return 1
 }
 
 # Pushover, through the same helper as the backup and reboot notifications
@@ -195,28 +221,12 @@ while :; do
     LABEL="${LABEL%% Highlights |*}"
 
     echo "Downloading: $TITLE -> $WEEK_DIR"
-    if download "$ID" "$WEEK_DIR"; then
+    if download_with_fallbacks "$ID" "$WEEK_DIR"; then
       IMPORTED+=("$LABEL")
       NEW_DIRS+=("$LIBRARY_DIR/$WEEK_DIR")
       count_regular_weeks
-    elif grep -q "confirm you.re not a bot" "$YTDLP_OUT"; then
-      # YouTube's bot check. Signed-in cookies usually get past it
-      if [ ! -s "$COOKIES" ]; then
-        FAILED+=("$LABEL (YouTube bot check; no cookies.txt to retry with)")
-      else
-        echo "Blocked by YouTube's bot check, retrying with cookies"
-        if download "$ID" "$WEEK_DIR" --cookies "$COOKIES"; then
-          IMPORTED+=("$LABEL")
-          NEW_DIRS+=("$LIBRARY_DIR/$WEEK_DIR")
-          count_regular_weeks
-        elif grep -q "confirm you.re not a bot" "$YTDLP_OUT"; then
-          FAILED+=("$LABEL (YouTube bot check even with cookies: export a fresh cookies.txt)")
-        else
-          FAILED+=("$LABEL")
-        fi
-      fi
     else
-      FAILED+=("$LABEL")
+      FAILED+=("$LABEL${FAIL_NOTE:+ ($FAIL_NOTE)}")
     fi
   done < <(echo "$RESPONSE" | \
     jq -r --arg query1 "$QUERY" \
