@@ -52,7 +52,7 @@ download() {
 # YouTube's bot check ("Sign in to confirm you're not a bot") comes and goes
 # for the Pi's address. When it blocks a video, try the embedded player
 # (web_embedded: what other sites use to embed a video, not blocked as of
-# 2026-12-23, 1080p max), then signed-in cookies if there are any. Sets
+# 2026-12-23, 1080p max, 720p minimum here), then signed-in cookies if there are any. Sets
 # FAIL_NOTE to say why when everything fails
 BOT_CHECK="confirm you.re not a bot"
 download_with_fallbacks() {
@@ -60,17 +60,21 @@ download_with_fallbacks() {
   download "$@" && return 0
   grep -q "$BOT_CHECK" "$YTDLP_OUT" || return 1
 
+  # The embedded player's HD streams sometimes fail (missing or 404 manifests),
+  # and yt-dlp then quietly takes its 360p stream: two Week 16 games were 360p.
+  # Accept 720p or better only; a game that fails here is retried at the next run
   echo "Blocked by YouTube's bot check, retrying with the embedded player"
-  download "$@" --extractor-args "youtube:player_client=web_embedded" && return 0
+  download "$@" --extractor-args "youtube:player_client=web_embedded" \
+    -f "bv*[height>=720]+ba/b[height>=720]" && return 0
 
   if [ ! -s "$COOKIES" ]; then
-    FAIL_NOTE="YouTube bot check; embedded player failed too, no cookies.txt to try"
+    FAIL_NOTE="YouTube bot check; no HD from the embedded player either, no cookies.txt to try; retried next run"
     return 1
   fi
   echo "Embedded player failed too, retrying with cookies"
   download "$@" --cookies "$COOKIES" && return 0
   if grep -q "$BOT_CHECK" "$YTDLP_OUT"; then
-    FAIL_NOTE="YouTube bot check; embedded player and cookies failed too, cookies.txt may need a fresh export"
+    FAIL_NOTE="YouTube bot check; no HD from the embedded player, cookies failed too (may need a fresh export); retried next run"
   fi
   return 1
 }
